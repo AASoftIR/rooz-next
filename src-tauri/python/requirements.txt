@@ -3,6 +3,6 @@ telethon>=1.40,<2
 PySocks
 cryptg
 pyinstaller
-playwright>=1.48,<2
+playwright>=1.65.3,<2
 
 regex>=2024.11.6

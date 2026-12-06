@@ -3,4 +3,4 @@
 # Removed unused urllib3, asyncio and pathlib dependencies to shrink attack surface.
 telethon==1.34.0
 python-dotenv==1.2.2
-click==8.1.7
+click==8.5.1

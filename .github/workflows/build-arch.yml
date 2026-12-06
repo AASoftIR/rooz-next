@@ -25,7 +25,7 @@ jobs:
       # not require pacman. The bootstrap script is located in the repository,
       # so it must run only AFTER checkout.
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 

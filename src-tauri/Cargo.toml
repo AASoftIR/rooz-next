@@ -37,7 +37,7 @@ url = "2"
 urlencoding = "2"
 regex = "1"
 axum = "0.8"
-tower-http = { version = "0.6", features = ["cors", "trace"] }
+tower-http = { version = "0.7", features = ["cors", "trace"] }
 rand = "0.9"
 base64 = "0.22"
 sha2 = "0.10"

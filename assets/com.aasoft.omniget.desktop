@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=OmniGet
+Comment=Unified web, YouTube and Telegram download manager
+Exec=omniget
+Icon=com.aasoft.omniget
+Terminal=false
+Categories=Network;FileTransfer;Utility;
+Keywords=download;youtube;telegram;manager;idm;
+StartupNotify=true

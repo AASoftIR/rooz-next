@@ -1,0 +1,346 @@
+name: Build OmniGet for Arch Linux
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: omniget-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    container:
+      image: archlinux:base-devel
+
+    steps:
+      # Checkout uses GitHub's Node runtime inside the Arch container and does
+      # not require pacman. The bootstrap script is located in the repository,
+      # so it must run only AFTER checkout.
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Bootstrap Arch build environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/bootstrap-arch.sh
+
+      - name: Repository invariant checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/check-public-safety.py
+          python tests/test-public-safety.py
+          node tests/browser-security.test.mjs
+          python scripts/check-project.py
+          python tests/test-tauri-versions.py
+          python tests/test-sqlite-lock.py
+          python tests/test-scheduler-performance.py
+          python tests/test-arch-bootstrap.py
+          python tests/test-serv00-publish.py
+          python scripts/smoke-web-lab.py
+          node tests/browser-bridge.test.mjs
+          node tests/browser-lifecycle.test.mjs
+          node tests/design-ui.test.mjs
+          node tests/media-intelligence.test.mjs
+          node tests/social-studio.test.mjs
+          python tests/test-browser-lab.py
+          python tests/test-tauri-resources.py
+          python tests/test-telegram-safety.py
+          python tests/test-telegram-resume.py
+          node --experimental-strip-types tests/proxy-import.test.mjs
+          node --check extensions/chromium/background.js
+          node --check extensions/chromium/content.js
+          node --check extensions/chromium/options.js
+          node --check extensions/chromium/popup.js
+          node --check extensions/firefox/background.js
+          node --check extensions/firefox/content.js
+          node --check extensions/firefox/options.js
+          node --check extensions/firefox/popup.js
+          desktop-file-validate assets/com.aasoft.omniget.desktop
+
+      - name: Install frontend dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          installer=install
+          if [[ -f package-lock.json ]]; then installer=ci; fi
+          npm "$installer" --no-audit --no-fund --fetch-retries=4 --fetch-retry-mintimeout=5000 --fetch-retry-maxtimeout=60000
+
+      - name: Verify installed Tauri package alignment
+        shell: bash
+        run: python scripts/tauri_versions.py --installed
+
+      - name: Validate browser extensions
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx web-ext lint --source-dir extensions/firefox --warnings-as-errors
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          for rel in ('extensions/firefox/manifest.json','extensions/chromium/manifest.json'):
+              m=json.loads(Path(rel).read_text())
+              assert m['manifest_version'] == 3
+              assert m['name'] == 'OmniGet Integration'
+          ff=json.loads(Path('extensions/firefox/manifest.json').read_text())
+          assert float(ff['browser_specific_settings']['gecko']['strict_min_version']) >= 142.0
+          print('Browser manifests are valid JSON and expected MV3 manifests; Firefox minimum is compatible with data_collection_permissions')
+          PY
+
+      - name: Frontend typecheck and build
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run check
+          npm run build
+
+      - name: Normalize and verify Rust formatting
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo fmt --version
+          cargo fmt --manifest-path src-tauri/Cargo.toml --all
+          cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
+
+      - name: Rust tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -f src-tauri/Cargo.lock ]]; then
+            cargo generate-lockfile --manifest-path src-tauri/Cargo.toml
+          fi
+          cargo tree --locked --manifest-path src-tauri/Cargo.toml -i libsqlite3-sys
+          python scripts/check-sqlite-lock.py
+          cargo test --locked --manifest-path src-tauri/Cargo.toml
+
+      - name: Build Telegram sidecar
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip wheel
+          .venv/bin/pip install -r src-tauri/python/requirements.txt
+          .venv/bin/python tests/test-telegram-operations.py --require-telethon
+          .venv/bin/pyinstaller \
+            --clean \
+            --noconfirm \
+            --onefile \
+            --name telegram-worker \
+            src-tauri/python/telegram_worker.py
+          install -Dm755 dist/telegram-worker src-tauri/resources/bin/telegram-worker
+          src-tauri/resources/bin/telegram-worker </dev/null >/tmp/tg-worker.out 2>/tmp/tg-worker.err || true
+          grep -q '"event": "ready"' /tmp/tg-worker.out
+
+          .venv/bin/pyinstaller \
+            --clean \
+            --noconfirm \
+            --onefile \
+            --collect-all playwright \
+            --name web-lab-worker \
+            src-tauri/python/web_lab_worker.py
+          install -Dm755 dist/web-lab-worker src-tauri/resources/bin/web-lab-worker
+          test -x src-tauri/resources/bin/web-lab-worker
+
+      - name: Fetch yt-dlp sidecar
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p src-tauri/resources/bin
+          curl --fail-with-body --show-error --location \
+            --retry 3 --retry-all-errors \
+            https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux \
+            -o src-tauri/resources/bin/yt-dlp
+          chmod +x src-tauri/resources/bin/yt-dlp
+          src-tauri/resources/bin/yt-dlp --version
+
+      - name: Fetch Deno runtime for modern YouTube extraction
+        shell: bash
+        run: |
+          set -euo pipefail
+          TMP=$(mktemp -d)
+          curl --fail-with-body --show-error --location \
+            --retry 3 --retry-all-errors \
+            https://github.com/denoland/deno/releases/latest/download/deno-x86_64-unknown-linux-gnu.zip \
+            -o "$TMP/deno.zip"
+          unzip -q "$TMP/deno.zip" -d "$TMP"
+          install -Dm755 "$TMP/deno" src-tauri/resources/bin/deno
+          src-tauri/resources/bin/deno --version
+          rm -rf "$TMP"
+
+      - name: Build production Tauri binary
+        shell: bash
+        env:
+          CARGO_TERM_COLOR: always
+        run: |
+          set -euo pipefail
+          # IMPORTANT: do not replace this with plain `cargo build --release`.
+          # Tauri CLI defines the production cfg/environment and embeds
+          # build.frontendDist. A plain Cargo release build can compile the
+          # devUrl (http://localhost:1420) into the webview instead, producing
+          # a packaged app that opens a "Could not connect to localhost" page.
+          npm run tauri -- build --no-bundle
+          test -x src-tauri/target/release/omniget
+          test -s dist/index.html
+          # build.rs contains a second guard: any release-profile Cargo build
+          # that Tauri still classifies as `dev` fails at compile time.
+
+      - name: Build a real Arch ALPM package with makepkg
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          REL=1
+          PKGWORK="$PWD/.ci-arch-package"
+          OUT="$PWD/ci-dist"
+          rm -rf "$PKGWORK" "$OUT"
+          mkdir -p "$PKGWORK" "$OUT"
+
+          # Feed makepkg local, already-built payloads. makepkg itself writes the
+          # mandatory ALPM metadata (.PKGINFO with current format, .BUILDINFO,
+          # .MTREE) instead of hand-crafting a tarball.
+          install -Dm755 src-tauri/target/release/omniget "$PKGWORK/omniget"
+          install -Dm755 src-tauri/resources/bin/yt-dlp "$PKGWORK/yt-dlp"
+          install -Dm755 src-tauri/resources/bin/telegram-worker "$PKGWORK/telegram-worker"
+          install -Dm755 src-tauri/resources/bin/web-lab-worker "$PKGWORK/web-lab-worker"
+          install -Dm755 src-tauri/resources/bin/deno "$PKGWORK/deno"
+          install -Dm644 assets/com.aasoft.omniget.desktop "$PKGWORK/com.aasoft.omniget.desktop"
+          install -Dm644 assets/com.aasoft.omniget.svg "$PKGWORK/com.aasoft.omniget.svg"
+
+          cat > "$PKGWORK/PKGBUILD" <<PKGBUILD
+          pkgname=omniget
+          pkgver=${VERSION}
+          pkgrel=${REL}
+          pkgdesc='Unified accelerated web, YouTube and Telegram download manager'
+          arch=('x86_64')
+          url='https://github.com/${GITHUB_REPOSITORY}'
+          license=('MIT')
+          depends=('webkit2gtk-4.1' 'gtk3' 'ffmpeg' 'libarchive')
+          options=('!strip' '!debug')
+          source=('omniget' 'yt-dlp' 'telegram-worker' 'web-lab-worker' 'deno' 'com.aasoft.omniget.desktop' 'com.aasoft.omniget.svg')
+          sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
+
+          package() {
+            install -Dm755 "\$srcdir/omniget" "\$pkgdir/usr/bin/omniget"
+            install -Dm755 "\$srcdir/yt-dlp" "\$pkgdir/usr/lib/omniget/resources/bin/yt-dlp"
+            install -Dm755 "\$srcdir/telegram-worker" "\$pkgdir/usr/lib/omniget/resources/bin/telegram-worker"
+            install -Dm755 "\$srcdir/web-lab-worker" "\$pkgdir/usr/lib/omniget/resources/bin/web-lab-worker"
+            install -Dm755 "\$srcdir/deno" "\$pkgdir/usr/lib/omniget/resources/bin/deno"
+            install -Dm644 "\$srcdir/com.aasoft.omniget.desktop" "\$pkgdir/usr/share/applications/com.aasoft.omniget.desktop"
+            install -Dm644 "\$srcdir/com.aasoft.omniget.svg" "\$pkgdir/usr/share/icons/hicolor/scalable/apps/com.aasoft.omniget.svg"
+          }
+          PKGBUILD
+
+          # makepkg refuses to run as root (correctly). Build using a dedicated
+          # unprivileged CI user while keeping pacman/bootstrap actions as root.
+          if ! id -u omniget-builder >/dev/null 2>&1; then
+            useradd -m -s /bin/bash omniget-builder
+          fi
+          chown -R omniget-builder:omniget-builder "$PKGWORK"
+          runuser -u omniget-builder -- bash -lc "cd '$PKGWORK' && makepkg --noconfirm --cleanbuild --clean --nodeps"
+
+          PKG=$(find "$PKGWORK" -maxdepth 1 -type f -name 'omniget-*.pkg.tar.zst' -print -quit)
+          test -n "$PKG"
+          cp "$PKG" "$OUT/"
+          PKG="$OUT/$(basename "$PKG")"
+
+          echo 'Validating generated ALPM package:'
+          pacman -Qip "$PKG"
+          bsdtar -tf "$PKG" | grep -Fx '.PKGINFO'
+          bsdtar -tf "$PKG" | grep -Fx '.MTREE'
+          bsdtar -xOf "$PKG" .PKGINFO | tee /tmp/omniget.PKGINFO
+          grep -Fx 'pkgname = omniget' /tmp/omniget.PKGINFO
+          grep -Eq '^xdata = pkgtype=(pkg|split)$' /tmp/omniget.PKGINFO
+          bsdtar -tf "$PKG" | grep -Fx 'usr/bin/omniget'
+          bsdtar -tf "$PKG" | grep -Fx 'usr/lib/omniget/resources/bin/yt-dlp'
+          bsdtar -tf "$PKG" | grep -Fx 'usr/lib/omniget/resources/bin/telegram-worker'
+          bsdtar -tf "$PKG" | grep -Fx 'usr/lib/omniget/resources/bin/web-lab-worker'
+          bsdtar -tf "$PKG" | grep -Fx 'usr/lib/omniget/resources/bin/deno'
+
+      - name: Package browser extensions
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          OUT="$PWD/ci-dist"
+
+          # Chromium family: ZIP is intended to be extracted and loaded with
+          # chrome://extensions -> Developer mode -> Load unpacked.
+          (cd extensions/chromium && zip -q -r "$OUT/omniget-chromium-extension-${VERSION}.zip" . -x '*.DS_Store')
+
+          # Firefox source ZIP and unsigned XPI. The XPI is structurally valid
+          # but standard release Firefox still requires Mozilla signing for a
+          # permanent installation.
+          (cd extensions/firefox && zip -q -r "$OUT/omniget-firefox-extension-${VERSION}-source.zip" . -x '*.DS_Store')
+          (cd extensions/firefox && zip -q -r "$OUT/omniget-firefox-extension-${VERSION}-unsigned.xpi" . -x '*.DS_Store')
+
+          unzip -t "$OUT/omniget-firefox-extension-${VERSION}-unsigned.xpi"
+          unzip -p "$OUT/omniget-firefox-extension-${VERSION}-unsigned.xpi" manifest.json | python -m json.tool >/dev/null
+          test "$(unzip -Z1 "$OUT/omniget-firefox-extension-${VERSION}-unsigned.xpi" | grep -c '^manifest.json$')" -eq 1
+
+          cp packaging/BROWSER-EXTENSIONS.md "$OUT/BROWSER-EXTENSIONS.md"
+
+      - name: Sign Firefox extension when AMO credentials are configured
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+        shell: bash
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${AMO_JWT_ISSUER:-}" || -z "${AMO_JWT_SECRET:-}" ]]; then
+            echo 'AMO signing secrets are not configured; keeping the Firefox XPI explicitly marked unsigned.'
+            exit 0
+          fi
+
+          VERSION=$(node -p "require('./package.json').version")
+          SIGNED="$PWD/.web-ext-signed"
+          rm -rf "$SIGNED"
+          mkdir -p "$SIGNED"
+          npx web-ext sign \
+            --source-dir extensions/firefox \
+            --artifacts-dir "$SIGNED" \
+            --channel unlisted \
+            --api-key "$AMO_JWT_ISSUER" \
+            --api-secret "$AMO_JWT_SECRET" \
+            --approval-timeout 900000
+          XPI=$(find "$SIGNED" -maxdepth 1 -type f -name '*.xpi' -print -quit)
+          test -n "$XPI"
+          cp "$XPI" "ci-dist/omniget-firefox-extension-${VERSION}-signed.xpi"
+
+      - name: Create complete build bundle and checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          cd ci-dist
+          find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' ! -name '*complete-build.zip' -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS.txt
+          zip -q "omniget-${VERSION}-complete-build.zip" \
+            omniget-*.pkg.tar.zst \
+            omniget-chromium-extension-*.zip \
+            omniget-firefox-extension-* \
+            BROWSER-EXTENSIONS.md \
+            SHA256SUMS.txt
+          echo 'Build outputs:'
+          ls -lh
+
+      - name: Publish release files to Serv00 (no GitHub artifact quota)
+        # Only publish trusted pushes/dispatches. Fork PRs have no access to
+        # repository secrets and must never send untrusted builds to Serv00.
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+        shell: bash
+        env:
+          SERV00_UPLOAD_URL: ${{ secrets.SERV00_UPLOAD_URL }}
+          SERV00_UPLOAD_TOKEN: ${{ secrets.SERV00_UPLOAD_TOKEN }}
+        run: |
+          bash scripts/publish-serv00.sh ci-dist

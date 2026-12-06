@@ -1,0 +1,10 @@
+OmniGet 0.14.0 — Local validation, 2026-12-06
+PASS scripts/check-project.py (56 files, 61 frontend commands, 43 invariants)
+PASS scripts/check-public-safety.py (source pattern scan only)
+PASS all 11 tests/test-*.py suites (Telegram operations with simulated clients/TL types)
+PASS all 7 tests/*.test.mjs suites
+PASS scripts/smoke-web-lab.py
+PASS scripts/test-content-dom.py and scripts/test-popup-dom.py (Chromium-rendered fixtures for both variants)
+PASS scripts/test-telegram-studio-dom.py (actual compiled frontend, Chromium, mocked Tauri RPC)
+PASS tsc --noEmit and Python worker syntax
+NOT RUN: production Vite bundle, native Cargo compilation/tests, cargo audit, real Telethon schema check (CI configured), live authenticated Telegram, live YouTube/FFmpeg output, installed desktop-to-browser integration, throughput benchmarks.

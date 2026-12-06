@@ -1,0 +1,6 @@
+# Legacy Telegram CLI only; not used by Tauri's production Telegram sidecar.
+# urllib3 was previously pinned to vulnerable 2.1.0 but was not imported.
+# Removed unused urllib3, asyncio and pathlib dependencies to shrink attack surface.
+telethon==1.34.0
+python-dotenv==1.2.2
+click==8.1.7

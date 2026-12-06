@@ -1,0 +1,1 @@
+OmniGet local browser integration fixture.

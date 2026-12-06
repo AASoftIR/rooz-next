@@ -1,0 +1,8 @@
+# Production sidecars; same dependency constraints used by the Arch build.
+telethon>=1.40,<2
+PySocks
+cryptg
+pyinstaller
+playwright>=1.48,<2
+
+regex>=2024.11.6

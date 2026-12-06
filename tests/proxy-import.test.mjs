@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import { importProxyProfiles } from '../src/proxy-import.ts';
+const uuid='11111111-1111-4111-8111-111111111111';
+const parse=x=>JSON.parse(importProxyProfiles(x).profiles[0].config).outbounds[0];
+const v=parse(`vless://${uuid}@example.invalid:443?type=xhttp&security=reality&pbk=example-key&sni=example.invalid&sid=1234&pqv=example-verifier&flow=xtls-rprx-vision&extra=${encodeURIComponent(JSON.stringify({xmux:{maxConcurrency:8}}))}&fm=${encodeURIComponent(JSON.stringify({quicParams:{}}))}#Test`);
+assert.equal(v.protocol,'vless');assert.equal(v.settings.vnext[0].users[0].flow,'xtls-rprx-vision');assert.equal(v.streamSettings.realitySettings.password,'example-key');assert.equal(v.streamSettings.realitySettings.mldsa65Verify,'example-verifier');assert.equal(v.streamSettings.xhttpSettings.extra.xmux.maxConcurrency,8);assert.deepEqual(v.streamSettings.finalmask,{quicParams:{}});
+const legacy='vmess://'+Buffer.from(JSON.stringify({v:'2',ps:'test',add:'example.invalid',port:'443',id:uuid,aid:'0',net:'ws',type:'none',host:'example.invalid',path:'/socket',tls:'tls'})).toString('base64');assert.equal(parse(legacy).streamSettings.wsSettings.path,'/socket');
+assert.equal(parse('trojan://example-password@example.invalid:443?security=tls&type=grpc&serviceName=abc').streamSettings.grpcSettings.serviceName,'abc');
+const ss='ss://'+Buffer.from('aes-256-gcm:example-password').toString('base64url')+'@example.invalid:8388';assert.equal(parse(ss).settings.servers[0].method,'aes-256-gcm');
+assert.equal(parse('socks5://example.invalid:1080').protocol,'socks');assert.equal(parse('https://example.invalid:8443').streamSettings.security,'tls');assert.equal(parse('hysteria2://example-auth@example.invalid:443?sni=example.invalid').streamSettings.hysteriaSettings.version,2);
+assert.equal(parse(`vless://${uuid}@example.invalid:443?security=tls&ech=example-ech&pcs=example-pin&vcn=example.invalid`).streamSettings.tlsSettings.echConfigList,'example-ech');
+const batch=Buffer.from([legacy,ss,'invalid://host'].join('\n')).toString('base64');const r=importProxyProfiles(batch);assert.equal(r.profiles.length,2);assert.equal(r.errors.length,1);assert.ok(!r.errors[0].includes('host'));
+const full={outbounds:[{protocol:'wireguard',settings:{custom:'future-field'}}],routing:{rules:[]}};assert.deepEqual(JSON.parse(importProxyProfiles(JSON.stringify(full)).profiles[0].config),full);
+for(const bad of [`vless://${uuid}@example.invalid:443?security=tls&allowInsecure=1`,`vless://${uuid}@example.invalid:443?unknown=secret`,`vless://${uuid}@example.invalid:443?security=tls&security=none`, 'ss://bad@example.invalid:1234?plugin=unsupported','https://example.invalid/subscription','hysteria2://auth@example.invalid:443?insecure=1','x'.repeat(262145)])assert.throws(()=>importProxyProfiles(bad));
+console.log('Proxy profile importer: modern transports, TLS, subscription, raw JSON and unsafe inputs PASS');

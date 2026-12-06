@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniGet Media Lens</title><link rel="stylesheet" href="ui.css"></head>
+<body class="popup"><main class="lens">
+  <header class="lens-head"><div class="lens-mark" aria-hidden="true"><span>O</span><i></i></div><div class="lens-title"><h1>OmniGet <span>MEDIA LENS</span></h1><p>Find it. Preview it. Save it.</p></div><button class="icon-button" id="openLens" aria-label="Open Media Lens in full tab" title="Open full Media Lens workspace">↗</button><button class="icon-button" id="doctor" aria-label="Connection diagnostics" title="Connection diagnostics">✚</button><button class="icon-button" id="options" aria-label="Integration settings" title="Integration settings">⚙</button></header>
+  <div class="lens-connection"><span class="lens-live-tag" aria-label="Local-first detection">● LIVE DISCOVERY</span><div class="connection-line"><span id="dot" class="dot"></span><b id="connection">Checking desktop connection…</b></div><small id="mode">Pairing…</small></div>
+  <div class="lens-stats"><div><strong id="countAll">0</strong><small>FOUND</small></div><div><strong id="countVideo">0</strong><small>VIDEO</small></div><div><strong id="countStream">0</strong><small>STREAMS</small></div><div><strong id="countFile">0</strong><small>FILES</small></div></div>
+  <div class="lens-actions"><button id="scan" class="primary">◎ Scan this page</button><button id="smart" title="Analyze dynamically in OmniGet">✦ Deep scan</button></div>
+  <div id="doctorPanel" class="doctor-panel" hidden>
+    <div class="doctor-head"><strong>Connection Doctor</strong><button id="repair" class="primary">↻ Re-pair</button></div>
+    <div id="doctorDetail" class="doctor-detail">Checking the extension and local bridge…</div>
+    <div class="doctor-footer"><button id="copyDiagnostics">Copy safe diagnostics</button><button id="doctorClose">Close</button></div>
+  </div>
+  <div class="lens-tools"><label>Order <select id="sort"><option value="signal">Best signal</option><option value="size">Largest first</option><option value="name">Name A–Z</option><option value="source">Source A–Z</option></select></label><label>Website <select id="hostFilter" aria-label="Filter by website"><option value="all">All websites</option></select></label><button id="refresh">⟳ Refresh</button></div>
+  <div class="lens-search"><input id="search" type="search" placeholder="Search by filename, website or format…" spellcheck="false" aria-label="Search candidates"></div>
+  <div id="filters" class="lens-filters" role="group" aria-label="Candidate kind"><button data-filter="all" class="selected">All</button><button data-filter="video">Video</button><button data-filter="manifest">Streams</button><button data-filter="audio">Audio</button><button data-filter="file">Files</button></div>
+  <div class="lens-intelligence"><label title="Only show video candidates with a captured poster or thumbnail"><input id="previewOnly" type="checkbox"> With preview</label><span id="liveState" role="status">Watching this tab</span><button id="selectMedia" title="Select visible video, stream and audio candidates">Select media</button></div>
+  <div id="message" class="lens-message">Scan the open tab to find downloadable files, videos and HLS/DASH streams. Discovery also works while OmniGet is offline.</div>
+  <div class="results-caption"><b>Discovered media</b><span>Choose the files you want</span></div><div id="results" class="lens-results" aria-live="polite"></div>
+  <footer class="lens-footer"><label><input id="selectAll" type="checkbox"> <span id="chosen">0 selected</span></label><div class="footer-actions"><button id="copyPlaylist" title="Copy an M3U playlist of selected audio/video/streams" disabled>M3U</button><button id="copySelected" title="Copy up to 100 selected URLs" disabled>Copy links</button><button id="batch" disabled>⇩ Send selected</button></div></footer>
+  <div class="lens-bottom"><span>Local-first · no DRM bypass · / to search</span><button id="send">Send page URL</button></div>
+</main><script src="popup.js"></script></body></html>

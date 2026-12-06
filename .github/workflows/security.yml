@@ -1,0 +1,53 @@
+name: Public repository security checks
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+  schedule:
+    - cron: '27 4 * * 1'
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: python3 scripts/check-public-safety.py
+      - run: python3 scripts/check-public-safety.py --history
+      - run: python3 tests/test-public-safety.py
+      - run: node tests/browser-security.test.mjs
+  npm-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: if [ -f package-lock.json ]; then npm ci --ignore-scripts --no-audit --no-fund; else npm install --ignore-scripts --no-audit --no-fund; fi
+      - run: npm audit --audit-level=high
+  rust-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup update stable
+      - run: if [ ! -f src-tauri/Cargo.lock ]; then cargo +stable generate-lockfile --manifest-path src-tauri/Cargo.toml; fi
+      - run: python3 tests/test-sqlite-lock.py
+      - run: cargo +stable tree --locked --manifest-path src-tauri/Cargo.toml -i libsqlite3-sys
+      - run: python3 scripts/check-sqlite-lock.py
+      - run: cargo +stable install cargo-audit --locked
+      - run: cargo +stable audit --file src-tauri/Cargo.lock
+  python-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m venv .audit-venv
+      - run: .audit-venv/bin/python -m pip install pip-audit
+      - run: .audit-venv/bin/pip-audit -r src-tauri/python/requirements.txt
+      - run: .audit-venv/bin/pip-audit -r legacy/telegram-cli/requirements.txt

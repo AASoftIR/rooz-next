@@ -41,7 +41,7 @@ tower-http = { version = "0.6", features = ["cors", "trace"] }
 rand = "0.9"
 base64 = "0.22"
 sha2 = "0.10"
-dirs = "6"
+dirs = "7"
 which = "8"
 
 [target.'cfg(unix)'.dependencies]

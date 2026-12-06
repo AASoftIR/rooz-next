@@ -5,4 +5,4 @@ cryptg
 pyinstaller
 playwright>=1.48,<2
 
-regex>=2024.11.6
+regex>=2026.12.2

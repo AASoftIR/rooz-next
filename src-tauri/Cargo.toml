@@ -40,7 +40,7 @@ axum = "0.8"
 tower-http = { version = "0.6", features = ["cors", "trace"] }
 rand = "0.9"
 base64 = "0.22"
-sha2 = "0.10"
+sha2 = "0.11"
 dirs = "6"
 which = "8"
 

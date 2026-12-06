@@ -1,5 +1,5 @@
 # Production sidecars; same dependency constraints used by the Arch build.
-telethon>=1.40,<2
+telethon>=1.46.0,<2
 PySocks
 cryptg
 pyinstaller

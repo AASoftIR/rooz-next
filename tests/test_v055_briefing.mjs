@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+globalThis.window={};globalThis.localStorage={getItem:()=>null,setItem:()=>{}};
+const {occasionRadar,occasionDayView,briefingView,iranDate}=await import('../web/briefing.js');
+const {prayerReminderBatch}=await import('../web/day_tools.js');
+const {isoToSolar}=await import('../web/solar.js');
+const today=iranDate(), tomorrow=new Date(today+'T12:00:00Z');tomorrow.setUTCDate(tomorrow.getUTCDate()+1);const next=tomorrow.toISOString().slice(0,10);
+const event={date:next,jalali:isoToSolar(next).replaceAll('/','-'),title:'<unsafe>',holiday:true};
+const data={date:today,jalali:isoToSolar(today).replaceAll('/','-'),city:'قم',events:[],upcoming:[event,event,{...event,date:'2000-01-01'}],prayers:null};
+assert.equal(occasionRadar(data).length,1);assert.equal(occasionRadar({...data,date:'2000-01-01'}).length,0);
+assert.match(occasionDayView(data,next,'en'),/&lt;unsafe&gt;/);assert.doesNotMatch(occasionDayView(data,next,'en'),/<unsafe>/);
+assert.match(briefingView(data,'en'),/Occasion radar/);assert.match(briefingView(data,'en'),/Import saved Time.ir page/);
+const prayer={date:'2026-12-02',city:'قم',prayers:{azan_morning:'05:27',sunrise:'06:56',azan_noon:'11:56',sunset:'16:56',azan_night:'17:14',mid_night:'23:11'}};
+const now=new Date('2026-12-02T08:00:00Z');const drafts=prayerReminderBatch(prayer,[],'en',now);
+assert.equal(drafts.length,2);assert.match(drafts[0].title,/Dhuhr/);assert.match(drafts[1].title,/Maghrib/);assert.equal(prayerReminderBatch(prayer,drafts,'fa',now).length,0);assert.equal(prayerReminderBatch({...prayer,city:'تهران'},[],'en',now).length,0);assert.equal(prayerReminderBatch({...prayer,date:'2026-12-01'},[],'en',now).length,0);
+console.log('PASS occasion radar, stale-date rejection, escaped labels, saved-page UI and timezone-aware nonduplicate prayer drafts');

@@ -1,0 +1,144 @@
+name: Rooz Arch Linux AppImage (x86_64)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+
+env:
+  PYTHONUTF8: "1"
+  PYTHONIOENCODING: utf-8
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rooz-arch-appimage-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  appimage:
+    name: Build Arch Linux x86_64 AppImage and publish
+    # GitHub hosts Docker on Ubuntu; every build/test command runs in Arch.
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install Arch Linux build dependencies
+        run: |
+          set -euo pipefail
+          . /etc/os-release
+          test "$ID" = arch
+          test "$(uname -m)" = x86_64
+          pacman -Syu --noconfirm --needed \
+            git ca-certificates curl wget file python nodejs npm rustup \
+            webkit2gtk-4.1 gtk3 libayatana-appindicator librsvg openssl \
+            xdotool patchelf fuse2 xdg-utils desktop-file-utils \
+            squashfs-tools github-cli ttf-dejavu webp-pixbuf-loader
+          # New gdk-pixbuf releases may omit the legacy loader directory.
+          install -d /usr/lib/gdk-pixbuf-2.0/2.10.0/loaders
+          gdk-pixbuf-query-loaders --update-cache
+          rustup default stable
+          printf 'Build userland: %s\n' "$PRETTY_NAME" | tee -a "$GITHUB_STEP_SUMMARY"
+          rustc --version
+          node --version
+          pacman -Q webkit2gtk-4.1 glibc gdk-pixbuf2
+      - uses: actions/checkout@v4
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: archlinux-x86_64
+      - name: Compile and test TypeScript frontend
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts typescript@5.8.3
+          npm run typecheck
+          npm run build:web
+          node --check web/assistant.js
+      - name: SQLite compatibility, migration and AppImage packaging tests
+        run: |
+          python3 tests/test_routines_db.py
+          python3 tests/test_routine_checklists.py
+          python3 tests/test_ai_storage.py
+          python3 tests/test_packaging.py
+          python3 tests/test_desktop_voice.py
+          python3 tests/test_local_stt.py
+          python3 tests/test_fast_voice.py
+          python3 tests/test_natural_voice.py
+          python3 tests/test_v0410_recovery.py
+          python3 tests/test_v0411_features.py
+          python3 tests/test_v0412_core.py
+          python3 tests/test_v0413_core.py
+          python3 tests/test_v0414_voice.py
+          python3 tests/test_v050_native_contract.py
+          python3 tests/test_v051_stream.py
+          python3 tests/test_v052_ledger.py
+          node tests/test_v052_planner.mjs
+          node tests/test_v053_resize.mjs
+          TZ=UTC node tests/test_v054_day_lab.mjs
+          python3 tests/test_v055_browser.py
+          TZ=UTC node tests/test_v055_briefing.mjs
+          TZ=America/New_York node tests/test_v055_briefing.mjs
+          node tests/test_v051_day_tools.mjs
+          node tests/test_v050_briefing.mjs
+          python3 tests/test_appimage_runtime.py
+          python3 tests/test_kde_install.py
+          python3 tests/test_appimage_updater.py
+          python3 tests/test_serv00_deploy.py
+          node tests/test_kwin_anchor.js
+          node tests/test_transfer.mjs
+          node tests/test_v0412.mjs
+          node tests/test_v0412_preview.mjs
+          node tests/test_v0413.mjs
+          node tests/test_v0413_preview.mjs
+          node tests/test_v0413_render.mjs
+          node tests/test_v057_commands.mjs
+          python3 tests/test_v057_publish.py
+          node tests/test_v058_reliability.mjs
+          python3 tests/test_v058_import_sql.py
+          python3 tests/test_v059_encoding.py
+          python3 tests/test_v0510_arch_publish.py
+      - name: Verify release tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          test "$GITHUB_REF_NAME" = "v$version"
+      - name: Run native Rust unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Install Tauri CLI
+        run: cargo install tauri-cli --version '^2.0.0' --locked
+      - name: Build AppImage only
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+          NO_STRIP: '1'
+        run: cargo tauri build --bundles appimage
+      - name: Verify generated AppImage
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          appimages=(src-tauri/target/release/bundle/appimage/*.AppImage)
+          if [[ ${#appimages[@]} -ne 1 ]]; then
+            echo "Expected exactly one AppImage; found ${#appimages[@]}" >&2
+            exit 1
+          fi
+          bash scripts/verify-appimage.sh "${appimages[0]}"
+          (cd "$(dirname "${appimages[0]}")" && sha256sum "$(basename "${appimages[0]}")" > "$(basename "${appimages[0]}").sha256")
+          cat "${appimages[0]}.sha256" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Publish verified AppImage and checksum to both destinations
+        # Default success() gate: never publish after a failed build or verification.
+        env:
+          SERV00_UPLOAD_URL: ${{ secrets.SERV00_UPLOAD_URL }}
+          SERV00_UPLOAD_TOKEN: ${{ secrets.SERV00_UPLOAD_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          appimages=(src-tauri/target/release/bundle/appimage/*.AppImage)
+          test "${#appimages[@]}" -eq 1
+          version="$(node -p "require('./package.json').version")"
+          export RELEASE_TAG="build-v${version}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          python3 scripts/publish-build.py "${appimages[0]}"

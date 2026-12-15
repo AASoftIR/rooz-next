@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {dayLab,routineWork,bounded} from '../web/day_lab.js';
+import {routineDraft} from '../web/routines.js';
+import {proposeDay} from '../web/autoplan.js';
+const day='2026-12-06',now=new Date('2026-12-06T09:00:00Z');
+const routine=(id,title,extra={})=>({...routineDraft(day),id,title,schedule_kind:'daily',...extra});
+const item=(id,routine_id,extra={})=>({id,routine_id,title:'Step '+id,details:'',position:0,required:true,weekdays_mask:127,depth:0,linked_routine_id:null,...extra});
+const task=(id,title,time='',extra={})=>({id,title,details:'@30m',due_date:day,due_time:time,category:'Study',done:false,priority:1,recurrence:'none',remind_before:0,position:id,alerted_for:'',snooze_until:0,...extra});
+const s={tasks:[task(1,'Meeting','10:00'),task(2,'Study'),task(3,'Exercise','10:15'),task(4,'Read')],notes:[],routines:[routine(1,'Daily',{due_time:'11:00'}),routine(2,'Courses')],routine_items:[item(11,1,{linked_routine_id:2}),item(12,1),item(21,2,{details:'@45m'}),item(22,2,{weekdays_mask:1}),item(23,2)],routine_item_completions:[{item_id:23,occurrence_date:day}],routine_completions:[],focus_sessions:[],settings:{day_lab_budget:'180',day_lab_buffer:'10',day_lab_step_minutes:'20',autoplan_start:'09:00',autoplan_end:'16:00'}};
+const baseline=JSON.stringify(s);const work=routineWork(s,day,20);assert.equal(work.length,1);assert.equal(work[0].minutes,65);assert.equal(work[0].count,2);
+const normal=dayLab(s,day,'normal',null,now);assert.equal(normal.taskMinutes,120);assert.equal(normal.routineMinutes,65);assert.equal(normal.total,185);assert.equal(normal.excess,5);assert.equal(normal.clashes.length,1);assert.equal(normal.clashes[0].minutes,15);assert.equal(normal.focus.id,2);assert.equal(normal.gaps[0].end,590);
+const light=dayLab(s,day,'light',null,now);assert.equal(light.budget,90);assert.equal(light.excess,95);assert.equal(dayLab(s,day,'deep',null,now).budget,225);assert.equal(JSON.stringify(s),baseline);
+const plan=proposeDay(s,day,{start:'09:00',end:'16:00',nowMinutes:540,capacity:30,useRoutineEstimates:true,bufferMinutes:10,extraBusy:normal.slots.map(x=>({start:x.start-10,end:x.end+10}))});assert.equal(plan.blocks.length,1);assert.equal(plan.blocks[0].at,'09:00');assert.equal(plan.overflow.length,1);
+const briefing={date:day,city:'قم',prayers:{azan_morning:'05:27',sunrise:'06:56',azan_noon:'12:56',sunset:'16:56',azan_night:'17:14',mid_night:'23:11'}};
+assert.equal(dayLab(s,day,'normal',briefing,now).slots.filter(x=>x.kind==='prayer').length,3);assert.equal(dayLab({...s,settings:{...s.settings,day_lab_prayer:'false'}},day,'normal',briefing,now).slots.filter(x=>x.kind==='prayer').length,0);assert.equal(dayLab(s,day,'normal',{...briefing,city:'تهران'},now).slots.filter(x=>x.kind==='prayer').length,0);
+assert.equal(bounded('NaN',20,5,120),20);assert.equal(bounded('5000',20,5,120),120);
+console.log('PASS Day Lab nested workload, collisions, capacity, no mutation, planning constraints, prayer toggle and city guard');

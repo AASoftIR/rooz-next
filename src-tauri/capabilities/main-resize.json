@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main-resize",
+  "description": "Allow native directional resizing only for the main planner window",
+  "windows": ["main"],
+  "permissions": ["core:window:allow-start-resize-dragging"]
+}

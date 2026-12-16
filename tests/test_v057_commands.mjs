@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+globalThis.window={};globalThis.localStorage={getItem:()=>null,setItem:()=>{}};
+const {quickCommand}=await import('../web/quick_command.js');const {offset}=await import('../web/backend.js');const {parseIcs,foldIcs}=await import('../web/ics.js');const {serializeExport,parseImport}=await import('../web/transfer.js');
+const a=quickCommand('مرور معماری فردا ساعت ۵',offset(0),'fa');assert.equal(a.task.title,'مرور معماری');assert.equal(a.task.due_date,offset(1));assert.deepEqual(a.alternatives,['05:00','17:00']);assert.ok(a.warning);
+assert.equal(quickCommand('فردا ساعت پنج عصر مرور معماری اضافه کن',offset(0),'fa').task.due_time,'17:00');assert.equal(quickCommand('delete task hello',offset(0),'en'),null);assert.throws(()=>quickCommand('کار ساعت ۲۵',offset(0),'fa'));
+const blank={tasks:[{...a.task,id:1,recurrence:'weekly'}],notes:[],routines:[],routine_items:[],routine_completions:[],routine_item_completions:[],settings:{language:'fa',api_key:'sensitive',network_proxy_url:'secret'}};
+const json=JSON.parse(serializeExport(blank,'json').content);assert.equal(json.format_version,2);assert.deepEqual(json.snapshot.settings,{language:'fa'});
+const ics=serializeExport(blank,'ics');const imported=parseImport(ics.content,ics.name);assert.equal(imported.tasks[0].due_date,a.task.due_date);assert.equal(imported.tasks[0].due_time,a.task.due_time);assert.equal(imported.tasks[0].recurrence,'weekly');
+const bad=ics.content.replace('RRULE:FREQ=WEEKLY','RRULE:FREQ=WEEKLY;COUNT=5');assert.throws(()=>parseImport(bad,'bad.ics'),/unsupported ICS/);assert.equal(parseIcs(ics.content.replace('RRULE:FREQ=WEEKLY','EXDATE:20261214T050000')).issues.length,1);
+for(const l of foldIcs('SUMMARY:'+ 'سلام '.repeat(30)).split('\r\n'))assert.ok(new TextEncoder().encode(l).length<=75);
+console.log('PASS Persian command preview, ambiguity, backup redaction, supported ICS round trip and explicit rejection');

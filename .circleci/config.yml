@@ -1,0 +1,61 @@
+version: 2.1
+parameters:
+  deliver:
+    type: enum
+    enum: ["true", "false"]
+    default: "true"
+jobs:
+  arch-appimage:
+    machine:
+      image: ubuntu-2404:current
+    resource_class: large
+    environment:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+      ROOZ_DELIVER: "<< pipeline.parameters.deliver >>"
+    steps:
+      - checkout
+      - run:
+          name: Build and verify inside Arch Linux x86_64
+          command: bash scripts/circleci/build-host.sh
+          no_output_timeout: 30m
+      - run:
+          name: Independently deliver verified files to GitHub and Serv00
+          command: bash scripts/circleci/deliver.sh
+          no_output_timeout: 30m
+      - run:
+          name: Send full local failure diagnostics to Serv00
+          when: on_fail
+          command: python3 scripts/circleci/diagnostics.py local
+          no_output_timeout: 30m
+  collect-runner-failure:
+    docker:
+      - image: cimg/python:3.12
+    environment:
+      PYTHONUTF8: '1'
+      ROOZ_DELIVER: "<< pipeline.parameters.deliver >>"
+    steps:
+      - checkout
+      - run:
+          name: Retrieve upstream job metadata and available step output
+          command: python3 scripts/circleci/diagnostics.py api
+          no_output_timeout: 30m
+workflows:
+  arch-build-delivery:
+    jobs:
+      - arch-appimage:
+          context: aasoft-delivery
+          filters:
+            branches:
+              only: [main, master]
+            tags:
+              only: /^v.*/
+      - collect-runner-failure:
+          context: aasoft-delivery
+          requires:
+            - arch-appimage: [failed, canceled, unauthorized, not_run]
+          filters:
+            branches:
+              only: [main, master]
+            tags:
+              only: /^v.*/

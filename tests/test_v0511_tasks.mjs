@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {selectTasks,taskDragAllowed,normalizeTaskSearch} from '../web/task_filters.js';
+const base={details:'',category:'Study',due_time:'',done:false,priority:0,position:0};
+const a={...base,id:1,title:'كتاب معماري ۵',due_time:'13:00',priority:1};
+const b={...base,id:2,title:'مرور',due_time:'09:00',priority:2,position:1};
+const c={...base,id:3,title:'کتاب',done:true,position:2};
+const tasks=[a,b,c];const ids=x=>x.map(t=>t.id);
+assert.equal(normalizeTaskSearch('كتاب ۵'),'کتاب 5');
+assert.deepEqual(ids(selectTasks(tasks,'کتاب معماری 5')),[1]);
+assert.deepEqual(ids(selectTasks(tasks,'','open','time')),[2,1]);
+assert.deepEqual(ids(selectTasks(tasks,'','all','priority')),[2,1,3]);
+assert.deepEqual(ids(selectTasks(tasks,'','done')),[3]);
+assert.deepEqual(ids(selectTasks(tasks,'','all','manual','Personal')),[]);
+assert.equal(taskDragAllowed('کتاب'),false);assert.equal(taskDragAllowed('','all','time'),false);assert.equal(taskDragAllowed('','open'),false);assert.equal(taskDragAllowed(),true);
+assert.deepEqual(ids(tasks),[1,2,3]);
+console.log('PASS Persian normalization, status, sorting, category, no mutation, drag policy');

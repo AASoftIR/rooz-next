@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {iranInstant,localIranDates,dailyTools,reminderDraft,briefingDigest,focusBeforeEvent} from '../web/day_tools.js';
+const now=new Date('2026-12-02T08:00:00Z');
+const data={date:'2026-12-02',jalali:'1405/09/11',hijri:'1448/06/22',city:'قم',events:[{title:'Example',holiday:false}],prayers:{azan_morning:'05:27',sunrise:'06:56',azan_noon:'11:56',sunset:'16:56',azan_night:'17:14',mid_night:'23:11'}};
+assert.deepEqual(localIranDates(now),{gregorian:'2026-12-02',solar:'1405/09/11'});
+assert.equal(iranInstant(data.date,'11:56').toISOString(),'2026-12-02T08:26:00.000Z');
+assert.equal(iranInstant(data.date,'25:61'),null);
+assert.equal(dailyTools(data,now).next.key,'azan_noon');assert.equal(dailyTools(data,now).minutes,26);assert.equal(dailyTools(data,now).daylight,600);
+assert.equal(focusBeforeEvent(data,now),15);assert.equal(focusBeforeEvent(data,new Date('2026-12-02T08:24:00Z')),null);
+const draft=reminderDraft(data,'azan_noon',now);assert.equal(draft.at.toISOString(),'2026-12-02T08:26:00.000Z');
+assert.equal(draft.localTime,new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(draft.at));
+assert.equal(reminderDraft(data,'sunrise',now),null);assert.equal(reminderDraft({...data,city:'تهران'},'azan_noon',now),null);
+assert.equal(dailyTools({...data,date:'2026-12-01'},now).next,undefined);assert.equal(dailyTools({...data,city:'تهران'},now).daylight,null);
+assert.match(briefingDigest(null,'en',now),/not verified/);assert.match(briefingDigest(data,'fa',now),/اذان ظهر: 11:56/);
+console.log('PASS date/time-zone conversion, verified countdown, daylight, reminder, focus window and journal digest');

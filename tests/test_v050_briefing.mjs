@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+globalThis.window={};globalThis.localStorage={getItem:()=>null,setItem:()=>{}};
+const {briefingView,briefingAnswer,iranDate,iranClock}=await import('../web/briefing.js');
+const {renderNoteCards,render}=await import('../web/views.js');
+const {backend}=await import('../web/backend.js');
+const fixture={date:iranDate(),jalali:'1405-09-11',hijri:'1448-06-22',weekday:'چهارشنبه',sign:'قوس',city:'قم',source:'https://www.time.ir/',fetched_at:Date.now()/1000,cached:true,events:[{title:'<unsafe>',holiday:true}],prayers:{azan_morning:'05:27',sunrise:'06:56',azan_noon:'11:56',sunset:'16:56',azan_night:'17:14',mid_night:'23:11'}};
+assert.match(iranClock(),/^\d\d:\d\d$/);
+const en=briefingView(fixture,'en');assert.match(en,/05:27/);assert.match(en,/&lt;unsafe&gt;/);assert.doesNotMatch(en,/<unsafe>/);assert.match(en,/Official holiday/);assert.match(en,/Today’s cached data/);
+const fa=briefingView(fixture,'fa');assert.match(fa,/اذان مغرب/);assert.match(fa,/اوقات شرعی|گزارش روز/);assert.match(briefingAnswer('اوقات شرعی قم',fixture,'fa'),/17:14/);
+const stale={...fixture,date:'2000-01-01'};assert.doesNotMatch(briefingView(stale,'en'),/05:27/);assert.match(briefingAnswer('Qom prayer times',stale,'en'),/unavailable/);
+assert.match(briefingView({...fixture,prayers:null},'en'),/No other city is substituted/);
+assert.equal(briefingAnswer('What tasks today?',fixture,'en'),null);
+const snap=await backend.bootstrap();const state={view:'notes',language:'fa',expanded:false,calendarSystem:'jalali',modal:null,editingTask:null,editingNote:null,editingRoutine:null,historyRoutineId:null,routineFilter:'all',routineSearch:'',routinePlanDate:iranDate(),selectedDate:iranDate(),calendarMonth:new Date(),categoryFilter:'All',noteSearch:'',focusDuration:25,focusEnds:0,focusRemaining:1500,focusRunning:false,focusTaskId:0,focusSessionStartedAt:0,dayPlan:null,planStart:'09:00',planEnd:'20:00',motion:false,toast:null,briefing:fixture,noteCategory:'Study',noteSort:'title'};
+assert.match(render(snap,state),/روزنگار/);assert.match(render(snap,state),/data-resize="se"/);assert.doesNotMatch(render(snap,state),/insight-rail/);assert.match(renderNoteCards(snap,state),/A note to future me/);assert.doesNotMatch(renderNoteCards(snap,state),/Ideas worth keeping/);
+state.view='today';assert.match(render(snap,state),/تقویم و اوقات شرعی قم/);state.view='focus';assert.match(render(snap,state),/class="rooz-select" id="focus-target"/);state.expanded=true;assert.doesNotMatch(render(snap,state),/data-resize=/);
+console.log('PASS Iran data stale/missing guards, local AI answers, RTL render, note filters, resize markup, focus selector');
